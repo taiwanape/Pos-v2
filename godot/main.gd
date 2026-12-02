@@ -1,0 +1,588 @@
+extends Control
+
+const Store = preload("res://orders.gd")
+const PAPER := Color("#f7f3e9")
+const WHITE := Color("#fffcf6")
+const INK := Color("#232e27")
+const MUTED := Color("#59635a")
+const FOREST := Color("#214b3b")
+const MOSS := Color("#e0eadc")
+const LINE := Color("#ddd9c9")
+const RUST := Color("#a23a29")
+const CATEGORIES := ["全部", "煎類", "麵與羹", "湯品", "小吃"]
+const GROUPS := [[1, 2, 3, 4], [5, 6, 9, 10, 11, 12, 13, 19, 20, 21], [14, 15, 16], [7, 8, 17, 18]]
+
+var store := Store.new()
+var menu: Array = []
+var lookup := {}
+var menu_cards := {}
+var cart: Array[Dictionary] = []
+var strong_font: FontVariation
+var dining := "外帶"
+var cash := ""
+var editing_id := 0
+var filter := 0
+var menu_columns := 0
+var compact := false
+var title: Label
+var subtitle: Label
+var split: BoxContainer
+var frame: MarginContainer
+var filters: HBoxContainer
+var catalog: GridContainer
+var cart_rows: VBoxContainer
+var cart_scroll: ScrollContainer
+var total_label: Label
+var order_label: Label
+var cash_button: Button
+var checkout_button: Button
+var catalog_panel: VBoxContainer
+var hero: TextureRect
+var takeout_button: Button
+var dine_in_button: Button
+var edit_cancel: Button
+var shade: ColorRect
+var dialog_body: VBoxContainer
+
+func _ready() -> void:
+	if OS.has_feature("web"):
+		get_window().content_scale_factor = maxf(DisplayServer.screen_get_scale(), 1.0)
+	menu = JSON.parse_string(FileAccess.get_file_as_string("res://menu.json"))
+	for item in menu:
+		lookup[int(item.id)] = item
+	store.load_saved()
+	var ui_theme := Theme.new()
+	var base_font := preload("res://assets/NotoSansTC.ttf")
+	var weight := TextServerManager.get_primary_interface().name_to_tag("wght")
+	var medium := FontVariation.new()
+	medium.base_font = base_font
+	medium.variation_opentype = {weight: 500}
+	strong_font = FontVariation.new()
+	strong_font.base_font = base_font
+	strong_font.variation_opentype = {weight: 700}
+	ui_theme.default_font = medium
+	ui_theme.default_font_size = 15
+	theme = ui_theme
+	var backdrop := ColorRect.new()
+	backdrop.color = PAPER
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	frame = MarginContainer.new()
+	add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stack := column(12)
+	frame.add_child(stack)
+	var header := row(9)
+	stack.add_child(header)
+	var mark := panel(RUST, RUST, 8, 8)
+	mark.add_child(label("五結", 17, WHITE))
+	header.add_child(mark)
+	var brand := column(1)
+	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(brand)
+	title = label("五結大腸麵線", 30)
+	brand.add_child(title)
+	subtitle = label("點餐收銀", 14, MUTED)
+	brand.add_child(subtitle)
+	header.add_child(button("營業紀錄", show_history, false))
+	split = BoxContainer.new()
+	split.add_theme_constant_override("separation", 10)
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(split)
+	build_catalog()
+	build_cart()
+	resized.connect(reflow)
+	reflow()
+	render_cart()
+	if not store.load_error.is_empty():
+		show_notice("訂單讀取失敗", store.load_error)
+	if "--pos-layout-check" in OS.get_cmdline_user_args():
+		call_deferred("check_layouts")
+
+func build_catalog() -> void:
+	var board := column(7)
+	catalog_panel = board
+	board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board.size_flags_stretch_ratio = 1.5
+	split.add_child(board)
+	hero = TextureRect.new()
+	hero.texture = preload("res://assets/wujie-menu-hero.jpg")
+	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.add_child(hero)
+	var scroll_filters := ScrollContainer.new()
+	scroll_filters.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll_filters.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	board.add_child(scroll_filters)
+	filters = row(5)
+	scroll_filters.add_child(filters)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board.add_child(scroll)
+	catalog = GridContainer.new()
+	catalog.add_theme_constant_override("h_separation", 6)
+	catalog.add_theme_constant_override("v_separation", 6)
+	catalog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(catalog)
+	render_menu()
+
+func build_cart() -> void:
+	var outer := panel(WHITE, LINE, 11, 8)
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_child(outer)
+	var order := column(6)
+	outer.add_child(order)
+	var heading := row(4)
+	order.add_child(heading)
+	order_label = label("本筆訂單", 17)
+	order_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(order_label)
+	takeout_button = button("外帶", func(): set_dining("外帶"))
+	dine_in_button = button("內用", func(): set_dining("內用"))
+	heading.add_child(takeout_button)
+	heading.add_child(dine_in_button)
+	edit_cancel = button("清空", confirm_clear)
+	heading.add_child(edit_cancel)
+	cart_scroll = ScrollContainer.new()
+	cart_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cart_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	order.add_child(cart_scroll)
+	cart_rows = column(4)
+	cart_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cart_scroll.add_child(cart_rows)
+	var amounts := row(6)
+	order.add_child(amounts)
+	total_label = label("", 21, FOREST)
+	total_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	amounts.add_child(total_label)
+	cash_button = button("輸入現金", show_cash)
+	amounts.add_child(cash_button)
+	checkout_button = button("結帳", checkout, true)
+	order.add_child(checkout_button)
+
+func reflow() -> void:
+	compact = size.x < 650
+	split.vertical = compact
+	catalog_panel.size_flags_stretch_ratio = 0.85 if compact else 1.5
+	hero.visible = size.y >= (500 if compact else 575)
+	hero.custom_minimum_size.y = 55 if compact else 129
+	for side in ["top", "left", "bottom", "right"]:
+		frame.add_theme_constant_override("margin_" + side, 8 if compact else 20)
+	title.add_theme_font_size_override("font_size", 21 if compact else 30)
+	total_label.add_theme_font_size_override("font_size", 23 if compact else 29)
+	subtitle.visible = not compact
+	var columns := 3 if compact or size.x < 1050 else 4
+	if menu_columns != columns:
+		menu_columns = columns
+		catalog.columns = columns
+
+func render_menu() -> void:
+	clear_children(filters)
+	clear_children(catalog)
+	menu_cards.clear()
+	for index in range(CATEGORIES.size()):
+		filters.add_child(button(CATEGORIES[index], select_category.bind(index), index == filter))
+	for item in menu:
+		if filter > 0 and int(item.id) not in GROUPS[filter - 1]:
+			continue
+		var id := int(item.id)
+		var card := button("", add_item.bind(id))
+		card.accessibility_name = "%s，%d 元" % [item.name, item.price]
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.custom_minimum_size.y = 62
+		var content := column(1)
+		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_child(content)
+		content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		content.offset_left = 8
+		content.offset_right = -8
+		var item_name := label(item.name, 14)
+		item_name.add_theme_font_override("font", strong_font)
+		item_name.clip_text = true
+		content.add_child(item_name)
+		var price := label("$%d" % item.price, 15, FOREST)
+		content.add_child(price)
+		menu_cards[id] = {"card": card, "price": price, "amount": int(item.price)}
+		catalog.add_child(card)
+	update_menu_counts()
+
+func select_category(index: int) -> void:
+	filter = index
+	render_menu()
+	(catalog.get_parent() as ScrollContainer).scroll_vertical = 0
+
+func add_item(id: int) -> void:
+	for line in cart:
+		if int(line.id) == id and not line.egg:
+			line.quantity += 1
+			render_cart()
+			return
+	cart.append({"id": id, "egg": false, "quantity": 1})
+	render_cart()
+	cart_scroll.ensure_control_visible.call_deferred(cart_rows.get_child(cart_rows.get_child_count() - 1))
+
+func adjust(index: int, delta: int) -> void:
+	cart[index].quantity += delta
+	if cart[index].quantity == 0:
+		cart.remove_at(index)
+	render_cart()
+
+func toggle_egg(index: int) -> void:
+	var line := cart[index]
+	var target_egg := not bool(line.egg)
+	var id := int(line.id)
+	line.quantity -= 1
+	if line.quantity == 0:
+		cart.remove_at(index)
+	for existing in cart:
+		if int(existing.id) == id and existing.egg == target_egg:
+			existing.quantity += 1
+			render_cart()
+			return
+	cart.append({"id": id, "egg": target_egg, "quantity": 1})
+	render_cart()
+	cart_scroll.ensure_control_visible.call_deferred(cart_rows.get_child(cart_rows.get_child_count() - 1))
+
+func set_dining(value: String) -> void:
+	dining = value
+	render_cart()
+
+func reset_cart() -> void:
+	cart.clear()
+	dining = "外帶"
+	cash = ""
+	editing_id = 0
+	render_cart()
+
+func confirm_clear() -> void:
+	if cart.is_empty() and editing_id == 0:
+		return
+	var body := show_dialog("清空目前明細？")
+	body.add_child(button("清空明細", func(): close_dialog(); reset_cart(), true))
+
+func render_cart() -> void:
+	clear_children(cart_rows)
+	update_menu_counts()
+	var total := 0
+	order_label.text = "修改訂單" if editing_id > 0 else "本筆訂單"
+	edit_cancel.text = "取消" if editing_id > 0 else "清空"
+	style_button(takeout_button, dining == "外帶")
+	style_button(dine_in_button, dining == "內用")
+	if cart.is_empty():
+		cart_rows.add_child(label("點選餐點加入明細", 14, MUTED))
+	for index in range(cart.size()):
+		var line := cart[index]
+		var item: Dictionary = lookup[int(line.id)]
+		var price := int(item.price) + (10 if line.egg else 0)
+		var quantity := int(line.quantity)
+		total += price * quantity
+		var tile := panel(PAPER, LINE, 8, 5)
+		cart_rows.add_child(tile)
+		var controls := row(4)
+		tile.add_child(controls)
+		var name_label := label("%s%s\n$%d" % [item.name, "＋蛋" if line.egg else "", price * quantity], 14)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		controls.add_child(name_label)
+		if item.get("canAddEgg", false):
+			controls.add_child(button("去蛋" if line.egg else "+蛋", toggle_egg.bind(index), line.egg))
+		controls.add_child(button("−", adjust.bind(index, -1)))
+		controls.add_child(label(str(quantity), 15))
+		controls.add_child(button("＋", adjust.bind(index, 1)))
+	total_label.text = "合計  $%d" % total
+	cash_button.text = "收現 $%s" % cash if not cash.is_empty() else "輸入現金"
+	checkout_button.disabled = cart.is_empty()
+
+func update_menu_counts() -> void:
+	var counts := {}
+	for line in cart:
+		var id := int(line.id)
+		counts[id] = counts.get(id, 0) + int(line.quantity)
+	for id in menu_cards:
+		var entry: Dictionary = menu_cards[id]
+		var quantity := int(counts.get(id, 0))
+		entry.price.text = "$%d  ·  ×%d" % [entry.amount, quantity] if quantity > 0 else "$%d" % entry.amount
+		var fill := MOSS if quantity > 0 else WHITE
+		var border := FOREST if quantity > 0 else LINE
+		entry.card.add_theme_stylebox_override("normal", style(fill, border, 8, 6))
+
+func total_amount() -> int:
+	var total := 0
+	for line in cart:
+		var price := int(lookup[int(line.id)].price) + (10 if line.egg else 0)
+		total += price * int(line.quantity)
+	return total
+
+func show_cash() -> void:
+	var body := show_dialog("收現與找零")
+	var total := total_amount()
+	var display := label("", 23, FOREST)
+	body.add_child(display)
+	var update := func():
+		var change := int(cash) - total
+		var detail := "找零 $%d" % change if change >= 0 else "尚差 $%d" % -change
+		display.text = "收現 $%s   %s" % [cash if not cash.is_empty() else "0", detail]
+		render_cart()
+	update.call()
+	var keys := GridContainer.new()
+	keys.columns = 3
+	keys.add_theme_constant_override("h_separation", 5)
+	keys.add_theme_constant_override("v_separation", 5)
+	body.add_child(keys)
+	for key in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "清除", "0", "⌫"]:
+		var key_button := button(key, cash_key.bind(key, update))
+		key_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		keys.add_child(key_button)
+	body.add_child(button("完成", close_dialog, true))
+
+func cash_key(key: String, update: Callable) -> void:
+	if key == "清除":
+		cash = ""
+	elif key == "⌫":
+		cash = cash.left(-1)
+	elif cash.length() < 7:
+		cash = str(int(cash + key))
+	update.call()
+
+func checkout() -> void:
+	if cart.is_empty() or is_instance_valid(shade):
+		return
+	var total := total_amount()
+	var paid := total if cash.is_empty() else int(cash)
+	if paid < total:
+		show_notice("現金不足", "尚差 $%d，請確認收現金額。" % (total - paid))
+		return
+	var items := []
+	for line in cart:
+		var item: Dictionary = lookup[int(line.id)]
+		items.append({
+			"id": line.id, "egg": line.egg, "quantity": line.quantity,
+			"name": item.name + ("＋蛋" if line.egg else ""),
+		})
+	var receipt := store.save_order(items, dining, total, paid, editing_id)
+	if receipt.has("error"):
+		show_notice("未完成結帳", receipt.error)
+		return
+	reset_cart()
+	show_receipt(receipt, "已結帳")
+
+func show_receipt(receipt: Dictionary, heading: String) -> void:
+	var body := show_dialog("%s  ·  %03d" % [heading, receipt.queue])
+	body.add_child(label("%s  ·  %s %s" % [receipt.dining, receipt.date, receipt.time], 14, MUTED))
+	for item in receipt.items:
+		body.add_child(label("%s × %d" % [item.name, item.quantity], 16))
+	body.add_child(label("合計 $%d  ·  收現 $%d  ·  找零 $%d" % [
+		receipt.total, receipt.cash, receipt.change,
+	], 16, FOREST))
+	body.add_child(button("列印收據", print_receipt.bind(receipt)))
+	body.add_child(button("完成", close_dialog, true))
+
+func print_receipt(receipt: Dictionary) -> void:
+	var lines := PackedStringArray(["五結大腸麵線", "%s  取餐號 %03d" % [receipt.dining, receipt.queue]])
+	for item in receipt.items:
+		lines.append("%s × %d" % [item.name, item.quantity])
+	lines.append("合計 $%d　收現 $%d　找零 $%d" % [receipt.total, receipt.cash, receipt.change])
+	var html := "<!doctype html><html lang=\"zh-Hant\"><meta charset=\"utf-8\"><title>五結點餐收據</title><style>body{font:18px sans-serif}pre{font:inherit;white-space:pre-wrap}@media print{button{display:none}}</style><pre>%s</pre><button onclick=\"window.print()\">列印</button></html>" % "\n".join(lines).xml_escape()
+	if OS.has_feature("web"):
+		JavaScriptBridge.download_buffer(html.to_utf8_buffer(), "五結收據-%03d.html" % receipt.queue, "text/html")
+	else:
+		var path := "user://receipt.html"
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file == null:
+			show_notice("無法建立收據", "請檢查儲存空間。")
+			return
+		file.store_string(html)
+		file.close()
+		OS.shell_open(ProjectSettings.globalize_path(path))
+
+func show_history() -> void:
+	var body := show_dialog("營業紀錄")
+	var today := Time.get_date_string_from_system()
+	var sum := 0
+	var count := 0
+	for receipt in store.orders:
+		if receipt.date == today:
+			sum += int(receipt.total)
+			count += 1
+	body.add_child(label("今日 %d 筆  ·  營收 $%d" % [count, sum], 19, FOREST))
+	var export_button := button("匯出 CSV", export_csv)
+	export_button.disabled = store.orders.is_empty()
+	body.add_child(export_button)
+	for receipt in store.orders:
+		var actions := row(5)
+		var summary := button("%s  %03d  %s  $%d" % [receipt.date, receipt.queue, receipt.dining, receipt.total], show_receipt.bind(receipt, "訂單"))
+		summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(summary)
+		actions.add_child(button("修改", request_edit.bind(receipt)))
+		body.add_child(actions)
+
+func request_edit(receipt: Dictionary) -> void:
+	if cart.is_empty():
+		edit_receipt(receipt)
+		return
+	var body := show_dialog("切換到歷史訂單？")
+	body.add_child(label("目前的點餐明細會被取代。", 15))
+	body.add_child(button("載入這筆訂單", edit_receipt.bind(receipt), true))
+
+func edit_receipt(receipt: Dictionary) -> void:
+	close_dialog()
+	cart.clear()
+	for item in receipt.items:
+		cart.append({"id": item.id, "egg": item.egg, "quantity": int(item.quantity)})
+	dining = receipt.dining
+	cash = str(int(receipt.cash))
+	editing_id = int(receipt.id)
+	render_cart()
+
+func export_csv() -> void:
+	var name := "五結營業紀錄-" + Time.get_date_string_from_system() + ".csv"
+	if OS.has_feature("web"):
+		JavaScriptBridge.download_buffer(store.csv().to_utf8_buffer(), name, "text/csv")
+		return
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	picker.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	picker.current_file = name
+	picker.add_filter("*.csv", "CSV")
+	picker.use_native_dialog = true
+	add_child(picker)
+	picker.canceled.connect(picker.queue_free)
+	picker.file_selected.connect(func(path):
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file == null:
+			show_notice("匯出失敗", "請確認資料夾可寫入。")
+		else:
+			file.store_string(store.csv())
+			file.close()
+		picker.queue_free()
+	)
+	picker.popup_centered_ratio(0.75)
+
+func show_notice(heading: String, detail: String) -> void:
+	var body := show_dialog(heading)
+	var message := label(detail, 16)
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(message)
+	body.add_child(button("確定", close_dialog, true))
+
+func show_dialog(heading: String) -> VBoxContainer:
+	close_dialog()
+	shade = ColorRect.new()
+	shade.color = Color(0.10, 0.17, 0.13, 0.75)
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	shade.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shell := panel(WHITE, LINE, 13, 12)
+	shell.custom_minimum_size = Vector2(minf(size.x - 16, 520), minf(size.y - 16, 465))
+	center.add_child(shell)
+	var layout := column(8)
+	shell.add_child(layout)
+	var top := row(6)
+	layout.add_child(top)
+	var caption := label(heading, 21, FOREST)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(caption)
+	top.add_child(button("關閉", close_dialog))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(scroll)
+	dialog_body = column(7)
+	dialog_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(dialog_body)
+	top.get_child(1).grab_focus()
+	return dialog_body
+
+func close_dialog() -> void:
+	if not is_instance_valid(shade):
+		return
+	remove_child(shade)
+	shade.queue_free()
+	shade = null
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and is_instance_valid(shade):
+		close_dialog()
+		get_viewport().set_input_as_handled()
+
+func check_layouts() -> void:
+	for viewport_size in [Vector2i(320, 568), Vector2i(375, 667), Vector2i(812, 375), Vector2i(1100, 740)]:
+		get_window().size = viewport_size
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var checkout_rect := checkout_button.get_global_rect()
+		if size != Vector2(viewport_size) or cart_scroll.size.y < 60 or checkout_rect.end.y > size.y:
+			push_error("POS layout does not fit %s: cart %s, checkout %s" % [viewport_size, cart_scroll.size, checkout_rect])
+			get_tree().quit(1)
+			return
+		print("POS layout ", viewport_size, " → ", size, ", menu ", catalog.columns, ", cart ", cart_scroll.size)
+	get_tree().quit()
+
+func clear_children(parent: Node) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
+
+func row(spacing: int) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", spacing)
+	return box
+
+func column(spacing: int) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", spacing)
+	return box
+
+func label(value: String, font_size: int, color: Color = INK) -> Label:
+	var result := Label.new()
+	result.text = value
+	result.add_theme_font_size_override("font_size", font_size)
+	result.add_theme_color_override("font_color", color)
+	if font_size >= 17:
+		result.add_theme_font_override("font", strong_font)
+	return result
+
+func button(value: String, action: Callable, primary := false) -> Button:
+	var result := Button.new()
+	result.text = value
+	result.custom_minimum_size = Vector2(44, 44)
+	result.pressed.connect(action)
+	style_button(result, primary)
+	return result
+
+func style_button(control: Button, primary: bool) -> void:
+	var fill := FOREST if primary else WHITE
+	var border := FOREST if primary else LINE
+	control.add_theme_stylebox_override("normal", style(fill, border, 8, 6))
+	control.add_theme_stylebox_override("hover", style(fill.lightened(0.13) if primary else MOSS, FOREST, 8, 6))
+	control.add_theme_stylebox_override("pressed", style(FOREST.darkened(0.15) if primary else MOSS.darkened(0.09), FOREST, 8, 6))
+	control.add_theme_stylebox_override("focus", style(Color.TRANSPARENT, RUST, 8, 6, 2))
+	control.add_theme_stylebox_override("disabled", style(PAPER, LINE, 8, 6))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		control.add_theme_color_override(state, WHITE if primary else INK)
+	control.add_theme_color_override("font_disabled_color", MUTED)
+
+func panel(fill: Color, border: Color, radius: int, padding: int) -> PanelContainer:
+	var result := PanelContainer.new()
+	result.add_theme_stylebox_override("panel", style(fill, border, radius, padding))
+	return result
+
+func style(fill: Color, border: Color, radius: int, padding: int, width := 1) -> StyleBoxFlat:
+	var result := StyleBoxFlat.new()
+	result.bg_color = fill
+	result.border_color = border
+	result.set_border_width_all(width)
+	result.set_corner_radius_all(radius)
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		result.set_content_margin(side, padding)
+	return result
