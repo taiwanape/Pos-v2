@@ -24,6 +24,7 @@ var cash := ""
 var editing_id := 0
 var filter := 0
 var menu_columns := 0
+var menu_photo_size := Vector2(3, 2)
 var compact := false
 var title: Label
 var subtitle: Label
@@ -125,6 +126,7 @@ func build_catalog() -> void:
 	scroll_filters.add_child(filters)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board.add_child(scroll)
 	catalog = GridContainer.new()
@@ -132,6 +134,7 @@ func build_catalog() -> void:
 	catalog.add_theme_constant_override("v_separation", 6)
 	catalog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(catalog)
+	catalog.resized.connect(update_menu_photo_size)
 	render_menu()
 
 func build_cart() -> void:
@@ -184,13 +187,36 @@ func reflow() -> void:
 	if menu_columns != columns:
 		menu_columns = columns
 		catalog.columns = columns
+		update_menu_column_fill()
+		update_menu_photo_size()
+
+func update_menu_column_fill() -> void:
+	while catalog.get_child_count() > menu_cards.size():
+		var spacer := catalog.get_child(catalog.get_child_count() - 1)
+		catalog.remove_child(spacer)
+		spacer.queue_free()
+	for index in range(menu_cards.size(), catalog.columns):
+		var spacer := Control.new()
+		spacer.custom_minimum_size.x = 44
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		catalog.add_child(spacer)
+
+func update_menu_photo_size() -> void:
+	var gap_width := catalog.get_theme_constant("h_separation") * (catalog.columns - 1)
+	var usable_width := (catalog.size.x - gap_width) / catalog.columns - 8
+	# Whole multiples of 3 and 2 keep each photo the same pixel size.
+	var units := maxf(1, floorf(usable_width / 3.0))
+	var desired := Vector2(3, 2) * units
+	if desired == menu_photo_size:
+		return
+	menu_photo_size = desired
 	for entry in menu_cards.values():
 		size_menu_card(entry.card, entry.photo)
 
 func size_menu_card(card: Button, photo: TextureRect) -> void:
-	var photo_height := 48 if compact or size.y < 470 else 72
-	photo.custom_minimum_size.y = photo_height
-	card.custom_minimum_size.y = photo_height + 52
+	photo.custom_minimum_size = menu_photo_size
+	card.custom_minimum_size.y = menu_photo_size.y + 52
 
 func render_menu() -> void:
 	clear_children(filters)
@@ -218,6 +244,7 @@ func render_menu() -> void:
 		photo.texture = menu_photos[id]
 		photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		photo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(photo)
 		size_menu_card(card, photo)
@@ -229,6 +256,7 @@ func render_menu() -> void:
 		content.add_child(price)
 		menu_cards[id] = {"card": card, "price": price, "amount": int(item.price), "photo": photo}
 		catalog.add_child(card)
+	update_menu_column_fill()
 	update_menu_counts()
 
 func select_category(index: int) -> void:
@@ -543,6 +571,19 @@ func check_layouts() -> void:
 			push_error("POS layout does not fit %s: cart %s, checkout %s" % [viewport_size, cart_scroll.size, checkout_rect])
 			get_tree().quit(1)
 			return
+		var expected_photo := menu_photo_size
+		for category in range(CATEGORIES.size()):
+			select_category(category)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			for entry in menu_cards.values():
+				var photo: TextureRect = entry.photo
+				if expected_photo.x * 2 != expected_photo.y * 3 or photo.size != expected_photo:
+					push_error("Photo sizing at %s, category %s: expected %s but got %s" % [
+						viewport_size, category, expected_photo, photo.size])
+					get_tree().quit(1)
+					return
+		select_category(0)
 		print("POS layout ", viewport_size, " → ", size, ", menu ", catalog.columns, ", cart ", cart_scroll.size)
 	get_tree().quit()
 
