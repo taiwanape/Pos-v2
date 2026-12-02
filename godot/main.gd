@@ -25,6 +25,7 @@ var lookup := {}
 var menu_cards := {}
 var menu_photos := {}
 var cart: Array[Dictionary] = []
+var selected_line := -1
 var strong_font: FontVariation
 var dining := "外帶"
 var cash := ""
@@ -34,11 +35,12 @@ var menu_columns := 0
 var menu_photo_size := Vector2(3, 2)
 var compact := false
 var title: Label
-var subtitle: Label
 var split: BoxContainer
 var frame: MarginContainer
 var filters: HBoxContainer
 var catalog: GridContainer
+var quantity_caption: Label
+var quantity_keys: GridContainer
 var cart_rows: VBoxContainer
 var cart_scroll: ScrollContainer
 var total_label: Label
@@ -91,20 +93,19 @@ func _ready() -> void:
 	frame = MarginContainer.new()
 	add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var stack := column(12)
+	var stack := column(6)
 	frame.add_child(stack)
 	var header := row(9)
 	stack.add_child(header)
-	var mark := panel(RUST, RUST, 8, 8)
-	mark.add_child(label("五結", 17, WHITE))
+	var mark := panel(RUST, RUST, 8, 5)
+	var mark_label := label("五結", 15, WHITE)
+	mark_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mark.add_child(mark_label)
 	header.add_child(mark)
-	var brand := column(1)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(brand)
-	title = label("五結大腸麵線", 30)
-	brand.add_child(title)
-	subtitle = label("點餐收銀", 14, MUTED)
-	brand.add_child(subtitle)
+	title = label("五結大腸麵線", 24)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(title)
 	header.add_child(button("營業紀錄", show_history, false))
 	split = BoxContainer.new()
 	split.add_theme_constant_override("separation", 10)
@@ -121,7 +122,7 @@ func _ready() -> void:
 		call_deferred("check_layouts")
 
 func build_catalog() -> void:
-	var board := column(7)
+	var board := column(5)
 	catalog_panel = board
 	board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -152,6 +153,21 @@ func build_catalog() -> void:
 	catalog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(catalog)
 	catalog.resized.connect(update_menu_photo_size)
+	var quantity_bar := column(3)
+	board.add_child(quantity_bar)
+	quantity_caption = label("", 14, FOREST)
+	quantity_bar.add_child(quantity_caption)
+	quantity_keys = GridContainer.new()
+	quantity_keys.columns = 5
+	quantity_keys.add_theme_constant_override("h_separation", 4)
+	quantity_keys.add_theme_constant_override("v_separation", 4)
+	quantity_bar.add_child(quantity_keys)
+	for amount in range(1, 11):
+		var key := button(str(amount), set_quantity.bind(amount))
+		key.accessibility_name = "改為 %d 份" % amount
+		key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		quantity_keys.add_child(key)
+	board.resized.connect(update_quantity_columns)
 	render_menu()
 
 func build_cart() -> void:
@@ -195,18 +211,21 @@ func reflow() -> void:
 	split.vertical = compact
 	catalog_panel.size_flags_stretch_ratio = 1.0 if compact else 1.5
 	hero.visible = size.y >= (500 if compact else 575)
-	hero.custom_minimum_size.y = 42 if compact else 120
+	hero.custom_minimum_size.y = 28 if compact else 58
 	for side in ["top", "left", "bottom", "right"]:
-		frame.add_theme_constant_override("margin_" + side, 8 if compact else 20)
-	title.add_theme_font_size_override("font_size", 21 if compact else 30)
+		frame.add_theme_constant_override("margin_" + side, 8 if compact else 12)
+	title.add_theme_font_size_override("font_size", 20 if compact else 24)
 	total_label.add_theme_font_size_override("font_size", 23 if compact else 29)
-	subtitle.visible = not compact
 	var columns := 3 if compact or size.x < 1050 else 4
 	if menu_columns != columns:
 		menu_columns = columns
 		catalog.columns = columns
 		update_menu_column_fill()
 		update_menu_photo_size()
+
+func update_quantity_columns() -> void:
+	# Keep the numeric targets at least 44 points wide, even on small screens.
+	quantity_keys.columns = 10 if catalog_panel.size.x >= 476 else 5
 
 func update_menu_column_fill() -> void:
 	while catalog.get_child_count() > menu_cards.size():
@@ -283,20 +302,38 @@ func select_category(index: int) -> void:
 	(catalog.get_parent() as ScrollContainer).scroll_vertical = 0
 
 func add_item(id: int) -> void:
-	for line in cart:
+	for index in range(cart.size()):
+		var line := cart[index]
 		if int(line.id) == id and not line.egg:
 			line.quantity += 1
-			render_cart()
+			select_cart_line(index)
 			return
 	cart.append({"id": id, "egg": false, "quantity": 1})
+	select_cart_line(cart.size() - 1)
+
+func select_cart_line(index: int) -> void:
+	selected_line = index
 	render_cart()
-	cart_scroll.ensure_control_visible.call_deferred(cart_rows.get_child(cart_rows.get_child_count() - 1))
+	scroll_to_selected_line.call_deferred()
+
+func scroll_to_selected_line() -> void:
+	if selected_line >= 0:
+		cart_scroll.ensure_control_visible(cart_rows.get_child(selected_line))
+
+func set_quantity(amount: int) -> void:
+	if selected_line < 0:
+		return
+	cart[selected_line].quantity = amount
+	render_cart()
 
 func adjust(index: int, delta: int) -> void:
 	cart[index].quantity += delta
 	if cart[index].quantity == 0:
 		cart.remove_at(index)
-	render_cart()
+		selected_line = -1
+		render_cart()
+	else:
+		select_cart_line(index)
 
 func toggle_egg(index: int) -> void:
 	var line := cart[index]
@@ -305,14 +342,14 @@ func toggle_egg(index: int) -> void:
 	line.quantity -= 1
 	if line.quantity == 0:
 		cart.remove_at(index)
-	for existing in cart:
+	for candidate in range(cart.size()):
+		var existing := cart[candidate]
 		if int(existing.id) == id and existing.egg == target_egg:
 			existing.quantity += 1
-			render_cart()
+			select_cart_line(candidate)
 			return
 	cart.append({"id": id, "egg": target_egg, "quantity": 1})
-	render_cart()
-	cart_scroll.ensure_control_visible.call_deferred(cart_rows.get_child(cart_rows.get_child_count() - 1))
+	select_cart_line(cart.size() - 1)
 
 func set_dining(value: String) -> void:
 	dining = value
@@ -320,6 +357,7 @@ func set_dining(value: String) -> void:
 
 func reset_cart() -> void:
 	cart.clear()
+	selected_line = -1
 	dining = "外帶"
 	cash = ""
 	editing_id = 0
@@ -333,6 +371,7 @@ func confirm_clear() -> void:
 
 func render_cart() -> void:
 	clear_children(cart_rows)
+	update_quantity_keys()
 	update_menu_counts()
 	var total := 0
 	order_label.text = "修改訂單" if editing_id > 0 else "本筆訂單"
@@ -347,15 +386,18 @@ func render_cart() -> void:
 		var price := int(item.price) + (10 if line.egg else 0)
 		var quantity := int(line.quantity)
 		total += price * quantity
-		var tile := panel(PAPER, LINE, 8, 5)
+		var is_selected := index == selected_line
+		var tile := panel(MOSS if is_selected else PAPER, FOREST if is_selected else LINE, 8, 5)
 		tile.mouse_filter = Control.MOUSE_FILTER_PASS
 		cart_rows.add_child(tile)
 		var controls := row(4)
 		tile.add_child(controls)
-		var name_label := label("%s%s\n$%d" % [item.name, "＋蛋" if line.egg else "", price * quantity], 14)
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		controls.add_child(name_label)
+		var name_button := button("%s%s\n$%d" % [item.name, "＋蛋" if line.egg else "", price * quantity], select_cart_line.bind(index))
+		name_button.flat = true
+		name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		name_button.clip_text = true
+		name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		controls.add_child(name_button)
 		if item.get("canAddEgg", false):
 			controls.add_child(button("去蛋" if line.egg else "+蛋", toggle_egg.bind(index), line.egg))
 		controls.add_child(button("−", adjust.bind(index, -1)))
@@ -364,6 +406,18 @@ func render_cart() -> void:
 	total_label.text = "合計  $%d" % total
 	cash_button.text = "收現 $%s" % cash if not cash.is_empty() else "輸入現金"
 	checkout_button.disabled = cart.is_empty()
+
+func update_quantity_keys() -> void:
+	var quantity := 0
+	quantity_caption.text = "快選份數 · 先點餐點"
+	if selected_line >= 0:
+		var line := cart[selected_line]
+		quantity = int(line.quantity)
+		quantity_caption.text = "快選份數 · %s%s" % [lookup[int(line.id)].name, "＋蛋" if line.egg else ""]
+	for index in range(quantity_keys.get_child_count()):
+		var key := quantity_keys.get_child(index) as Button
+		key.disabled = selected_line < 0
+		style_button(key, index + 1 == quantity)
 
 func update_menu_counts() -> void:
 	var counts := {}
@@ -499,6 +553,7 @@ func request_edit(receipt: Dictionary) -> void:
 func edit_receipt(receipt: Dictionary) -> void:
 	close_dialog()
 	cart.clear()
+	selected_line = -1
 	for item in receipt.items:
 		cart.append({"id": item.id, "egg": item.egg, "quantity": int(item.quantity)})
 	dining = receipt.dining
@@ -587,7 +642,8 @@ func check_layouts() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		var checkout_rect := checkout_button.get_global_rect()
-		if size != Vector2(viewport_size) or cart_scroll.size.y < 60 or checkout_rect.end.y > size.y:
+		var keys_rect := quantity_keys.get_global_rect()
+		if size != Vector2(viewport_size) or cart_scroll.size.y < 60 or checkout_rect.end.y > size.y or keys_rect.end.x > size.x or keys_rect.end.y > size.y:
 			push_error("POS layout does not fit %s: cart %s, checkout %s" % [viewport_size, cart_scroll.size, checkout_rect])
 			get_tree().quit(1)
 			return
@@ -605,6 +661,23 @@ func check_layouts() -> void:
 					return
 		select_category(0)
 		print("POS layout ", viewport_size, " → ", size, ", menu ", catalog.columns, ", cart ", cart_scroll.size)
+	add_item(1)
+	quantity_keys.get_child(9).pressed.emit()
+	add_item(2)
+	quantity_keys.get_child(2).pressed.emit()
+	select_cart_line(0)
+	quantity_keys.get_child(1).pressed.emit()
+	toggle_egg(0)
+	quantity_keys.get_child(9).pressed.emit()
+	if cart[0].quantity != 1 or cart[1].quantity != 3 or cart[2].quantity != 10 or total_amount() != 1260:
+		push_error("Quick quantities must replace only the selected order line.")
+		get_tree().quit(1)
+		return
+	reset_cart()
+	if not quantity_keys.get_child(9).disabled:
+		push_error("Quick quantities must be disabled for an empty cart.")
+		get_tree().quit(1)
+		return
 	get_tree().quit()
 
 func clear_children(parent: Node) -> void:
