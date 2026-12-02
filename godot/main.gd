@@ -11,6 +11,13 @@ const LINE := Color("#ddd9c9")
 const RUST := Color("#a23a29")
 const CATEGORIES := ["全部", "煎類", "麵與羹", "湯品", "小吃"]
 const GROUPS := [[1, 2, 3, 4], [5, 6, 9, 10, 11, 12, 13, 19, 20, 21], [14, 15, 16], [7, 8, 17, 18]]
+# Crop around bowls photographed with extra table space, matching the other thumbnails.
+const BOWL_CROPS := {
+	6: Rect2(55, 79, 216, 144),
+	10: Rect2(46, 92, 228, 152),
+	13: Rect2(29, 76, 255, 170),
+	21: Rect2(55, 79, 216, 144),
+}
 
 var store := Store.new()
 var menu: Array = []
@@ -53,7 +60,15 @@ func _ready() -> void:
 	for item in menu:
 		var id := int(item.id)
 		lookup[id] = item
-		menu_photos[id] = load("res://assets/menu/%02d.jpg" % id)
+		var image: Texture2D = load("res://assets/menu/%02d.jpg" % id)
+		if BOWL_CROPS.has(id):
+			var crop := AtlasTexture.new()
+			crop.atlas = image
+			crop.region = BOWL_CROPS[id]
+			crop.filter_clip = true
+			menu_photos[id] = crop
+		else:
+			menu_photos[id] = image
 	store.load_saved()
 	var ui_theme := Theme.new()
 	var base_font := preload("res://assets/NotoSansTC.ttf")
