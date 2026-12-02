@@ -24,6 +24,10 @@ var menu: Array = []
 var lookup := {}
 var menu_cards := {}
 var menu_photos := {}
+var menu_voice := {}
+var voice_player: AudioStreamPlayer
+var browser_voice: JavaScriptObject
+var browser_voice_error: JavaScriptObject
 var cart: Array[Dictionary] = []
 var selected_line := -1
 var strong_font: FontVariation
@@ -62,6 +66,9 @@ func _ready() -> void:
 	for item in menu:
 		var id := int(item.id)
 		lookup[id] = item
+		var voice_path := "res://assets/voice/%02d.mp3" % id
+		if ResourceLoader.exists(voice_path):
+			menu_voice[id] = load(voice_path)
 		var image: Texture2D = load("res://assets/menu/%02d.jpg" % id)
 		if BOWL_CROPS.has(id):
 			var crop := AtlasTexture.new()
@@ -71,6 +78,11 @@ func _ready() -> void:
 			menu_photos[id] = crop
 		else:
 			menu_photos[id] = image
+	voice_player = AudioStreamPlayer.new()
+	add_child(voice_player)
+	if OS.has_feature("web") and AudioServer.get_driver_name() == "Dummy":
+		browser_voice = JavaScriptBridge.create_object("Audio")
+		browser_voice_error = JavaScriptBridge.create_callback(func(_args: Array): pass)
 	store.load_saved()
 	var ui_theme := Theme.new()
 	var base_font := preload("res://assets/NotoSansTC.ttf")
@@ -302,6 +314,8 @@ func select_category(index: int) -> void:
 	(catalog.get_parent() as ScrollContainer).scroll_vertical = 0
 
 func add_item(id: int) -> void:
+	if menu_voice.has(id):
+		play_item_name(menu_voice[id])
 	for index in range(cart.size()):
 		var line := cart[index]
 		if int(line.id) == id and not line.egg:
@@ -310,6 +324,18 @@ func add_item(id: int) -> void:
 			return
 	cart.append({"id": id, "egg": false, "quantity": 1})
 	select_cart_line(cart.size() - 1)
+
+func play_item_name(clip: AudioStreamMP3) -> void:
+	if browser_voice != null:
+		browser_voice.pause()
+		browser_voice.src = "data:audio/mpeg;base64," + Marshalls.raw_to_base64(clip.data)
+		var playback: JavaScriptObject = browser_voice.play()
+		if playback != null:
+			playback.catch(browser_voice_error)
+		return
+	voice_player.stop()
+	voice_player.stream = clip
+	voice_player.play()
 
 func select_cart_line(index: int) -> void:
 	selected_line = index
@@ -678,6 +704,9 @@ func check_layouts() -> void:
 		push_error("Quick quantities must be disabled for an empty cart.")
 		get_tree().quit(1)
 		return
+	voice_player.stop()
+	voice_player.stream = null
+	await get_tree().process_frame
 	get_tree().quit()
 
 func clear_children(parent: Node) -> void:
