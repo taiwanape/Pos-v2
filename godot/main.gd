@@ -104,7 +104,7 @@ func _ready() -> void:
 	frame = MarginContainer.new()
 	add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var stack := column(6)
+	var stack := column(4)
 	frame.add_child(stack)
 	var header := row(9)
 	stack.add_child(header)
@@ -117,9 +117,9 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(title)
-	header.add_child(button("營業紀錄", show_history, false))
+	header.add_child(button("購買紀錄", show_history))
 	split = BoxContainer.new()
-	split.add_theme_constant_override("separation", 10)
+	split.add_theme_constant_override("separation", 8)
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(split)
 	build_catalog()
@@ -133,7 +133,7 @@ func _ready() -> void:
 		call_deferred("check_layouts")
 
 func build_catalog() -> void:
-	var board := column(5)
+	var board := column(4)
 	catalog_panel = board
 	board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -160,7 +160,7 @@ func build_catalog() -> void:
 	board.add_child(scroll)
 	catalog = GridContainer.new()
 	catalog.add_theme_constant_override("h_separation", 6)
-	catalog.add_theme_constant_override("v_separation", 6)
+	catalog.add_theme_constant_override("v_separation", 4)
 	catalog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(catalog)
 	catalog.resized.connect(update_menu_photo_size)
@@ -222,9 +222,9 @@ func reflow() -> void:
 	split.vertical = compact
 	catalog_panel.size_flags_stretch_ratio = 1.0 if compact else 1.5
 	hero.visible = size.y >= (500 if compact else 575)
-	hero.custom_minimum_size.y = 28 if compact else 58
+	hero.custom_minimum_size.y = 22 if compact else 40
 	for side in ["top", "left", "bottom", "right"]:
-		frame.add_theme_constant_override("margin_" + side, 8 if compact else 12)
+		frame.add_theme_constant_override("margin_" + side, 7 if compact else 10)
 	title.add_theme_font_size_override("font_size", 20 if compact else 24)
 	total_label.add_theme_font_size_override("font_size", 23 if compact else 29)
 	var columns := 3 if compact or size.x < 1050 else 4
@@ -254,7 +254,7 @@ func update_menu_photo_size() -> void:
 	var gap_width := catalog.get_theme_constant("h_separation") * (catalog.columns - 1)
 	var usable_width := (catalog.size.x - gap_width) / catalog.columns - 8
 	# Whole multiples of 3 and 2 keep each photo the same pixel size.
-	var units := maxf(1, floorf(usable_width * 0.67 / 3.0))
+	var units := maxf(1, floorf(usable_width * 0.60 / 3.0))
 	var desired := Vector2(3, 2) * units
 	if desired == menu_photo_size:
 		return
@@ -264,7 +264,7 @@ func update_menu_photo_size() -> void:
 
 func size_menu_card(card: Button, photo: TextureRect) -> void:
 	photo.custom_minimum_size = menu_photo_size
-	card.custom_minimum_size.y = menu_photo_size.y + 52
+	card.custom_minimum_size.y = menu_photo_size.y + 56
 
 func render_menu() -> void:
 	clear_children(filters)
@@ -296,11 +296,11 @@ func render_menu() -> void:
 		photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(photo)
 		size_menu_card(card, photo)
-		var item_name := label(item.name, 14)
+		var item_name := label(item.name, 15)
 		item_name.add_theme_font_override("font", strong_font)
 		item_name.clip_text = true
 		content.add_child(item_name)
-		var price := label("$%d" % item.price, 15, FOREST)
+		var price := label("$%d" % item.price, 16, FOREST)
 		content.add_child(price)
 		menu_cards[id] = {"card": card, "price": price, "amount": int(item.price), "photo": photo}
 		catalog.add_child(card)
@@ -511,18 +511,35 @@ func checkout() -> void:
 		show_notice("未完成結帳", receipt.error)
 		return
 	reset_cart()
-	show_receipt(receipt, "已結帳")
+	show_receipt(receipt)
 
-func show_receipt(receipt: Dictionary, heading: String) -> void:
-	var body := show_dialog("%s  ·  %03d" % [heading, receipt.queue])
+func show_receipt(receipt: Dictionary, from_history := false) -> void:
+	var body := show_dialog("訂單明細" if from_history else "結帳完成")
+	var ticket := panel(FOREST, FOREST, 9, 6)
+	body.add_child(ticket)
+	var ticket_labels := column(0)
+	ticket.add_child(ticket_labels)
+	var queue_label := label("取餐號", 15, WHITE)
+	queue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ticket_labels.add_child(queue_label)
+	var queue_number := label("%03d 號" % receipt.queue, 32, WHITE)
+	queue_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ticket_labels.add_child(queue_number)
 	body.add_child(label("%s  ·  %s %s" % [receipt.dining, receipt.date, receipt.time], 14, MUTED))
 	for item in receipt.items:
 		body.add_child(label("%s × %d" % [item.name, item.quantity], 16))
-	body.add_child(label("合計 $%d  ·  收現 $%d  ·  找零 $%d" % [
+	var amounts := label("合計 $%d  ·  收現 $%d  ·  找零 $%d" % [
 		receipt.total, receipt.cash, receipt.change,
-	], 16, FOREST))
-	body.add_child(button("列印收據", print_receipt.bind(receipt)))
-	body.add_child(button("完成", close_dialog, true))
+	], 16, FOREST)
+	amounts.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(amounts)
+	var actions := row(6)
+	var history_button := button("回購買紀錄" if from_history else "購買紀錄", show_history)
+	history_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(history_button)
+	actions.add_child(button("列印收據", print_receipt.bind(receipt)))
+	actions.add_child(button("完成", close_dialog, true))
+	body.add_child(actions)
 
 func print_receipt(receipt: Dictionary) -> void:
 	var lines := PackedStringArray(["五結大腸麵線", "%s  取餐號 %03d" % [receipt.dining, receipt.queue]])
@@ -543,7 +560,7 @@ func print_receipt(receipt: Dictionary) -> void:
 		OS.shell_open(ProjectSettings.globalize_path(path))
 
 func show_history() -> void:
-	var body := show_dialog("營業紀錄")
+	var body := show_dialog("購買紀錄")
 	var today := Time.get_date_string_from_system()
 	var sum := 0
 	var count := 0
@@ -555,9 +572,14 @@ func show_history() -> void:
 	var export_button := button("匯出 CSV", export_csv)
 	export_button.disabled = store.orders.is_empty()
 	body.add_child(export_button)
+	if store.orders.is_empty():
+		body.add_child(label("目前沒有購買紀錄。", 15, MUTED))
 	for receipt in store.orders:
 		var actions := row(5)
-		var summary := button("%s  %03d  %s  $%d" % [receipt.date, receipt.queue, receipt.dining, receipt.total], show_receipt.bind(receipt, "訂單"))
+		var summary := button("%03d 號   %s   $%d\n%s %s" % [
+			receipt.queue, receipt.dining, receipt.total, receipt.date, receipt.time,
+		], show_receipt.bind(receipt, true))
+		summary.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		actions.add_child(summary)
 		actions.add_child(button("修改", request_edit.bind(receipt)))
