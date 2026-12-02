@@ -16,6 +16,7 @@ var store := Store.new()
 var menu: Array = []
 var lookup := {}
 var menu_cards := {}
+var menu_photos := {}
 var cart: Array[Dictionary] = []
 var strong_font: FontVariation
 var dining := "外帶"
@@ -49,7 +50,9 @@ func _ready() -> void:
 		get_window().content_scale_factor = maxf(DisplayServer.screen_get_scale(), 1.0)
 	menu = JSON.parse_string(FileAccess.get_file_as_string("res://menu.json"))
 	for item in menu:
-		lookup[int(item.id)] = item
+		var id := int(item.id)
+		lookup[id] = item
+		menu_photos[id] = load("res://assets/menu/%02d.jpg" % id)
 	store.load_saved()
 	var ui_theme := Theme.new()
 	var base_font := preload("res://assets/NotoSansTC.ttf")
@@ -169,9 +172,9 @@ func build_cart() -> void:
 func reflow() -> void:
 	compact = size.x < 650
 	split.vertical = compact
-	catalog_panel.size_flags_stretch_ratio = 0.85 if compact else 1.5
+	catalog_panel.size_flags_stretch_ratio = 1.0 if compact else 1.5
 	hero.visible = size.y >= (500 if compact else 575)
-	hero.custom_minimum_size.y = 55 if compact else 129
+	hero.custom_minimum_size.y = 42 if compact else 120
 	for side in ["top", "left", "bottom", "right"]:
 		frame.add_theme_constant_override("margin_" + side, 8 if compact else 20)
 	title.add_theme_font_size_override("font_size", 21 if compact else 30)
@@ -181,6 +184,13 @@ func reflow() -> void:
 	if menu_columns != columns:
 		menu_columns = columns
 		catalog.columns = columns
+	for entry in menu_cards.values():
+		size_menu_card(entry.card, entry.photo)
+
+func size_menu_card(card: Button, photo: TextureRect) -> void:
+	var photo_height := 48 if compact or size.y < 470 else 72
+	photo.custom_minimum_size.y = photo_height
+	card.custom_minimum_size.y = photo_height + 52
 
 func render_menu() -> void:
 	clear_children(filters)
@@ -195,21 +205,29 @@ func render_menu() -> void:
 		var card := button("", add_item.bind(id))
 		card.accessibility_name = "%s，%d 元" % [item.name, item.price]
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.custom_minimum_size.y = 62
-		var content := column(1)
+		var content := column(2)
 		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.alignment = BoxContainer.ALIGNMENT_CENTER
 		card.add_child(content)
 		content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		content.offset_left = 8
-		content.offset_right = -8
+		content.offset_left = 4
+		content.offset_right = -4
+		content.offset_top = 4
+		content.offset_bottom = -4
+		var photo := TextureRect.new()
+		photo.texture = menu_photos[id]
+		photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(photo)
+		size_menu_card(card, photo)
 		var item_name := label(item.name, 14)
 		item_name.add_theme_font_override("font", strong_font)
 		item_name.clip_text = true
 		content.add_child(item_name)
 		var price := label("$%d" % item.price, 15, FOREST)
 		content.add_child(price)
-		menu_cards[id] = {"card": card, "price": price, "amount": int(item.price)}
+		menu_cards[id] = {"card": card, "price": price, "amount": int(item.price), "photo": photo}
 		catalog.add_child(card)
 	update_menu_counts()
 

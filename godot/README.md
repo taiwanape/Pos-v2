@@ -3,6 +3,7 @@
 用 Godot 4.7.2 標準版匯入 `project.godot`，按 F5 即可開啟。採 GDScript、原生控制項和 Compatibility 渲染。
 
 - 沿用 21 個品項、價格與品項順序，四種煎類可加蛋 $10。加蛋按鈕每次切換一份。
+- 21 個品項各有餐點縮圖，大小份也各有對應的示意圖。
 - 手機直向上下排列菜單與訂單，寬螢幕左右並排。點「輸入現金」以數字鍵盤輸入金額，留白時按應收金額結帳。
 - 內用／外帶、每日取餐號、找零、歷史訂單修改、今日營收、CSV 匯出及 HTML 收據。
 - Godot 版的紀錄分別存於 Windows 的 `user://wujie-pos-orders.json` 或網頁瀏覽器儲存。各裝置和既有 HTML 版各自保存紀錄。
@@ -17,3 +18,4 @@ Windows 使用 x86-64 發行範本。Web 使用單執行緒發行範本，輸出
 - 完整 Noto Sans TC 可變字型來自 [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanstc)，OFL 1.1，附 `assets/OFL-NotoSansTC.txt`。字型檔未改動，SHA-256 為 `864727d210d54f2537bbe23b3a839436c3992af72de9322af5270897246bd44f`。
 - Godot 4.7.2 標準版及匯出範本來自 [Godot 官方發行](https://github.com/godotengine/godot-builds/releases/tag/4.7.2-stable)，引擎與第三方授權文件在 `licenses/`。
 - `assets/wujie-menu-hero.jpg` 是為此介面生成的大腸麵線與蚵仔煎示意圖。
+- `assets/menu/` 是本專案生成的餐點示意圖，以菜單品號命名。
