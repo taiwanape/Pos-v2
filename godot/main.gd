@@ -224,7 +224,7 @@ func update_menu_photo_size() -> void:
 	var gap_width := catalog.get_theme_constant("h_separation") * (catalog.columns - 1)
 	var usable_width := (catalog.size.x - gap_width) / catalog.columns - 8
 	# Whole multiples of 3 and 2 keep each photo the same pixel size.
-	var units := maxf(1, floorf(usable_width * 0.90 / 3.0))
+	var units := maxf(1, floorf(usable_width * 0.67 / 3.0))
 	var desired := Vector2(3, 2) * units
 	if desired == menu_photo_size:
 		return
