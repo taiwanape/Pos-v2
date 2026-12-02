@@ -134,12 +134,14 @@ func build_catalog() -> void:
 	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.add_child(hero)
 	var scroll_filters := ScrollContainer.new()
+	scroll_filters.scroll_deadzone = 10
 	scroll_filters.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll_filters.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	board.add_child(scroll_filters)
 	filters = row(5)
 	scroll_filters.add_child(filters)
 	var scroll := ScrollContainer.new()
+	scroll.scroll_deadzone = 10
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -171,6 +173,7 @@ func build_cart() -> void:
 	edit_cancel = button("清空", confirm_clear)
 	heading.add_child(edit_cancel)
 	cart_scroll = ScrollContainer.new()
+	cart_scroll.scroll_deadzone = 10
 	cart_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	cart_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	order.add_child(cart_scroll)
@@ -345,6 +348,7 @@ func render_cart() -> void:
 		var quantity := int(line.quantity)
 		total += price * quantity
 		var tile := panel(PAPER, LINE, 8, 5)
+		tile.mouse_filter = Control.MOUSE_FILTER_PASS
 		cart_rows.add_child(tile)
 		var controls := row(4)
 		tile.add_child(controls)
@@ -555,6 +559,7 @@ func show_dialog(heading: String) -> VBoxContainer:
 	top.add_child(caption)
 	top.add_child(button("關閉", close_dialog))
 	var scroll := ScrollContainer.new()
+	scroll.scroll_deadzone = 10
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(scroll)
@@ -630,6 +635,8 @@ func button(value: String, action: Callable, primary := false) -> Button:
 	var result := Button.new()
 	result.text = value
 	result.custom_minimum_size = Vector2(44, 44)
+	# Pass pointer events to the containing ScrollContainer so a swipe cancels the click.
+	result.mouse_filter = Control.MOUSE_FILTER_PASS
 	result.pressed.connect(action)
 	style_button(result, primary)
 	return result
