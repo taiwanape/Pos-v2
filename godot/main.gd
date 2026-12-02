@@ -27,7 +27,6 @@ var menu_photos := {}
 var menu_voice := {}
 var voice_player: AudioStreamPlayer
 var browser_voice: JavaScriptObject
-var browser_voice_error: JavaScriptObject
 var cart: Array[Dictionary] = []
 var selected_line := -1
 var strong_font: FontVariation
@@ -80,9 +79,9 @@ func _ready() -> void:
 			menu_photos[id] = image
 	voice_player = AudioStreamPlayer.new()
 	add_child(voice_player)
-	if OS.has_feature("web") and AudioServer.get_driver_name() == "Dummy":
-		browser_voice = JavaScriptBridge.create_object("Audio")
-		browser_voice_error = JavaScriptBridge.create_callback(func(_args: Array): pass)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(FileAccess.get_file_as_string("res://menu-voice.js"), true)
+		browser_voice = JavaScriptBridge.get_interface("wujieMenuVoice")
 	store.load_saved()
 	var ui_theme := Theme.new()
 	var base_font := preload("res://assets/NotoSansTC.ttf")
@@ -315,7 +314,7 @@ func select_category(index: int) -> void:
 
 func add_item(id: int) -> void:
 	if menu_voice.has(id):
-		play_item_name(menu_voice[id])
+		play_item_name(id, menu_voice[id])
 	for index in range(cart.size()):
 		var line := cart[index]
 		if int(line.id) == id and not line.egg:
@@ -325,13 +324,9 @@ func add_item(id: int) -> void:
 	cart.append({"id": id, "egg": false, "quantity": 1})
 	select_cart_line(cart.size() - 1)
 
-func play_item_name(clip: AudioStreamMP3) -> void:
+func play_item_name(id: int, clip: AudioStreamMP3) -> void:
 	if browser_voice != null:
-		browser_voice.pause()
-		browser_voice.src = "data:audio/mpeg;base64," + Marshalls.raw_to_base64(clip.data)
-		var playback: JavaScriptObject = browser_voice.play()
-		if playback != null:
-			playback.catch(browser_voice_error)
+		browser_voice.play(id, Marshalls.raw_to_base64(clip.data))
 		return
 	voice_player.stop()
 	voice_player.stream = clip
